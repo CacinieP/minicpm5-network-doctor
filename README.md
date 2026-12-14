@@ -159,7 +159,9 @@ parallel and is capped at **8 seconds** of wall clock. That cap is the point: `u
 not cover name resolution, so on a stack where resolving `dns.google` itself hangs, an "8 second"
 lookup was measured at 16-35 s. When the cap is hit you get `DNS-over-HTTPS lookup for <host> exceeded
 its 8s budget` instead of a silent multi-second stall, and the honest answer is that the comparison is
-unavailable rather than that the destination is broken.
+unavailable rather than that the destination is broken. On a link where DoH is unreliable it tends to
+answer within about 4 s or not at all: raising the cap from 8 s to 25 s was measured to recover **no**
+extra lookups while tripling the worst case, so 8 s stays the default.
 
 If the two answers differ, your local DNS is rewriting the destination — say that, rather than
 blaming the website.
