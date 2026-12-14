@@ -618,10 +618,12 @@ def test_every_advertised_resolver_is_queryable_over_http_1_1_json() -> None:
     """
 
     for endpoint in _DOH_RESOLVERS.values():
-        assert endpoint.startswith("https://"), endpoint
-        assert ":5053" not in endpoint, endpoint
-        host = urllib.parse.urlsplit(endpoint).hostname
-        assert host not in {"dns.quad9.net"}, endpoint
+        parts = urllib.parse.urlsplit(endpoint)
+        assert parts.scheme == "https", endpoint
+        assert parts.hostname and parts.port in {None, 443}, endpoint
+        # Quad9 serves this JSON API only on :5053; an endpoint that needs another port is
+        # unreachable on networks that allow 443 alone.
+        assert parts.hostname != "dns.quad9.net", endpoint
 
 
 def test_resolve_dns_rejects_unknown_resolver_without_network_access() -> None:
