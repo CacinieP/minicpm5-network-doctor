@@ -21,7 +21,7 @@ from typing import Any
 
 from .scope import normalize_host, validate_tool_scope
 
-USER_AGENT = "minicpm-network-doctor/0.6.3"
+USER_AGENT = "minicpm-network-doctor/0.6.4"
 _HOST_LABEL = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$", re.IGNORECASE)
 
 
@@ -417,6 +417,35 @@ class _ScopedRedirectHandler(urllib.request.HTTPRedirectHandler):
             self.blocked_target_port = target_port
             return None
         return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+# "certificate verify failed: unable to get local issuer certificate" says the client cannot see
+# the CA that signed the chain. That is a property of this machine's trust store, not of the
+# destination: pyenv / python-build-standalone / "uv tool" interpreters on macOS can ship an
+# incomplete OpenSSL root set, and then *every* HTTPS check on the box fails the same way while the
+# same site loads fine in a browser. Reporting that as a certificate problem would be a fabricated
+# finding.
+_LOCAL_TRUST_STORE_MARKERS = (
+    "unable to get local issuer certificate",
+    "unable to get issuer certificate",
+)
+
+LOCAL_TRUST_STORE_NOTE = (
+    "This failure can come from the local trust store rather than from the destination: the client "
+    "cannot see a CA that signs the presented certificate. Every HTTPS check on this machine may "
+    "fail the same way, including for sites that load in a browser. Check the interpreter's CA "
+    "bundle (SSL_CERT_FILE) before concluding that the site's certificate is wrong."
+)
+
+
+def _local_trust_store_note(error: str) -> str | None:
+    """Return the trust-store caveat when ``error`` has that shape."""
+    lowered = error.lower()
+    if "certificate verify failed" not in lowered and "certificate_verify_failed" not in lowered:
+        return None
+    if any(marker in lowered for marker in _LOCAL_TRUST_STORE_MARKERS):
+        return LOCAL_TRUST_STORE_NOTE
+    return None
 
 
 def _short_error(exc: Exception) -> str:
@@ -948,12 +977,18 @@ def execute_tool(
     try:
         return spec.handler(**arguments)
     except Exception as exc:
-        return {
+        error = _short_error(exc)
+        result: dict[str, Any] = {
             "ok": False,
-            "error": _short_error(exc),
+            "error": error,
             "error_type": exc.__class__.__name__,
             "tool": name,
         }
+        note = _local_trust_store_note(error)
+        if note is not None:
+            result["error_classification"] = "local_trust_store"
+            result["observations"] = [note]
+        return result
 
 
 def tool_result_json(result: dict[str, Any]) -> str:
