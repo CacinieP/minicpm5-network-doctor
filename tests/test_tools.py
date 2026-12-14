@@ -5,6 +5,7 @@ import io
 import json
 import math
 import socket
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -935,3 +936,60 @@ def test_inspect_tls_with_explicit_address_keeps_the_reported_host_sni(monkeypat
     assert captured["server_hostname"] == "example.com"
     assert result["connect_address"] == "93.184.216.34"
     assert result["subject_alt_names"] == ["example.com"]
+
+
+def _slow_doh(monkeypatch, delays: dict[str, float], answers: dict[str, list[str]] | None = None):
+    """Replace the network lookup with a per-record-type sleep, and record the order."""
+
+    answers = answers or {"A": ["104.16.1.1"], "AAAA": []}
+    started: list[str] = []
+
+    def fake_lookup(host, record_type, endpoint, timeout):  # noqa: ARG001
+        started.append(record_type)
+        time.sleep(delays.get(record_type, 0.0))
+        return list(answers.get(record_type, []))
+
+    monkeypatch.setattr("minicpm_network_doctor.tools._doh_lookup", fake_lookup)
+    monkeypatch.setattr(
+        "minicpm_network_doctor.tools.socket.getaddrinfo",
+        lambda *args, **kwargs: _system_records(["198.18.0.7"]),
+    )
+    return started
+
+
+def test_doh_queries_run_in_parallel(monkeypatch) -> None:
+    """A then AAAA doubled the worst case: the two answers are independent."""
+
+    _slow_doh(monkeypatch, {"A": 0.2, "AAAA": 0.2})
+
+    started = time.monotonic()
+    result = resolve_dns("example.com", resolver="doh:cloudflare")
+    elapsed = time.monotonic() - started
+
+    assert [item["address"] for item in result["addresses"]] == ["104.16.1.1"]
+    assert elapsed < 0.35, f"lookups took {elapsed:.2f}s, which means they ran sequentially"
+
+
+def test_doh_phase_is_bounded_by_a_wall_clock_budget(monkeypatch) -> None:
+    """urlopen(timeout=) does not cover name resolution, so the budget is enforced here."""
+
+    _slow_doh(monkeypatch, {"A": 1.0, "AAAA": 1.0})
+    monkeypatch.setattr("minicpm_network_doctor.tools._DOH_BUDGET_SECONDS", 0.1)
+
+    started = time.monotonic()
+    with pytest.raises(ValueError, match="exceeded its 0.1s budget"):
+        resolve_dns("example.com", resolver="doh:google")
+    elapsed = time.monotonic() - started
+
+    assert elapsed < 0.6, f"the budget did not bound the call ({elapsed:.2f}s)"
+
+
+def test_doh_budget_failure_surfaces_as_a_tool_error(monkeypatch) -> None:
+    _slow_doh(monkeypatch, {"A": 1.0, "AAAA": 1.0})
+    monkeypatch.setattr("minicpm_network_doctor.tools._DOH_BUDGET_SECONDS", 0.1)
+
+    result = execute_tool("resolve_dns", {"host": "example.com", "resolver": "doh:cloudflare"})
+
+    assert result["ok"] is False
+    assert result["error_type"] == "ValueError"
+    assert "budget" in result["error"]

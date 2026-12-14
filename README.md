@@ -154,6 +154,13 @@ Two switches fix that, and neither of them changes any setting:
 - `address=<IP>` makes `test_tcp` or `inspect_tls` connect to one specific IP. Handy right after the
   lookup above, to reach the public IP instead of the fake one.
 
+The whole DoH phase — both record types, including resolving the resolver's own hostname — runs in
+parallel and is capped at **8 seconds** of wall clock. That cap is the point: `urlopen(timeout=…)` does
+not cover name resolution, so on a stack where resolving `dns.google` itself hangs, an "8 second"
+lookup was measured at 16-35 s. When the cap is hit you get `DNS-over-HTTPS lookup for <host> exceeded
+its 8s budget` instead of a silent multi-second stall, and the honest answer is that the comparison is
+unavailable rather than that the destination is broken.
+
 If the two answers differ, your local DNS is rewriting the destination — say that, rather than
 blaming the website.
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import concurrent.futures
 import ipaddress
 import json
 import math
@@ -20,7 +21,7 @@ from typing import Any
 
 from .scope import normalize_host, validate_tool_scope
 
-USER_AGENT = "minicpm-network-doctor/0.6.2"
+USER_AGENT = "minicpm-network-doctor/0.6.3"
 _HOST_LABEL = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$", re.IGNORECASE)
 
 
@@ -46,6 +47,11 @@ _DOH_RESOLVERS: dict[str, str] = {
     "doh:google": "https://dns.google/resolve",
 }
 _DNS_RECORD_TYPES = {"A": 1, "AAAA": 28}
+# Hard wall-clock budget for the whole DoH phase (both record types, including resolving the
+# endpoint hostname). urlopen(timeout=) only bounds socket operations: on a stack where resolving
+# the resolver's own name is slow, an 8 s request timeout was measured at 16-35 s. The budget is
+# enforced from a calling thread, so the tool cannot outlive it.
+_DOH_BUDGET_SECONDS = 8.0
 _DNS_CNAME_TYPE = 5
 _MAX_DOH_BODY = 65_536
 
@@ -426,6 +432,39 @@ def _flatten_name(parts: Any) -> str | None:
     return ", ".join(values) or None
 
 
+def _doh_addresses(host: str, resolver: str) -> list[str]:
+    """Ask one fixed DoH endpoint for A and AAAA in parallel, inside one wall-clock budget.
+
+    Two things matter here and neither is about speed for its own sake:
+
+    - ``urllib.request.urlopen(timeout=...)`` does not bound name resolution, so a slow or broken
+      local resolver could make one "8 second" lookup take several times that. The budget is
+      enforced by the caller instead, over the whole phase.
+    - A then AAAA doubles the worst case for no benefit, since the two answers are independent.
+    """
+    endpoint = _DOH_RESOLVERS[resolver]
+    executor = concurrent.futures.ThreadPoolExecutor(max_workers=2, thread_name_prefix="doh")
+    futures = [
+        executor.submit(_doh_lookup, host, record_type, endpoint, _DOH_BUDGET_SECONDS)
+        for record_type in ("A", "AAAA")
+    ]
+    try:
+        concurrent.futures.wait(futures, timeout=_DOH_BUDGET_SECONDS)
+        if not all(future.done() for future in futures):
+            raise ValueError(
+                f"DNS-over-HTTPS lookup for {host} exceeded its {_DOH_BUDGET_SECONDS:g}s budget"
+            )
+        addresses: list[str] = []
+        for future in futures:
+            addresses.extend(future.result())
+    finally:
+        # Wait for a lookup that finished (even by raising) so its thread cannot outlive this call
+        # and touch the network later. A lookup stuck in name resolution cannot be interrupted, so
+        # that one is left to die rather than blocking the caller past the budget it just enforced.
+        executor.shutdown(wait=all(future.done() for future in futures), cancel_futures=True)
+    return addresses
+
+
 def resolve_dns(host: str, port: int = 443, resolver: str = "system") -> dict[str, Any]:
     """Resolve one host through the system resolver or a fixed public DoH endpoint.
 
@@ -450,17 +489,7 @@ def resolve_dns(host: str, port: int = 443, resolver: str = "system") -> dict[st
     if checked_resolver == "system":
         entries = system_entries
     else:
-        addresses: list[str] = []
-        for record_type in ("A", "AAAA"):
-            addresses.extend(
-                _doh_lookup(
-                    checked_host,
-                    record_type,
-                    _DOH_RESOLVERS[checked_resolver],
-                    timeout=_validate_timeout(8.0),
-                )
-            )
-        entries = _address_entries(addresses)
+        entries = _address_entries(_doh_addresses(checked_host, checked_resolver))
 
     observations = _observations_for(entries)
     if checked_resolver != "system":
