@@ -6,11 +6,13 @@ import json
 import math
 import socket
 import urllib.error
+import urllib.parse
 import urllib.request
 
 import pytest
 
 from minicpm_network_doctor.tools import (
+    _DOH_RESOLVERS,
     FAKE_IP_TCP_NOTE,
     TOOLS,
     _classify_address,
@@ -602,9 +604,26 @@ def _fake_doh(monkeypatch, payloads, calls=None):
 def test_resolver_validation_only_accepts_system_and_fixed_doh_endpoints() -> None:
     assert _validate_resolver("system") == "system"
     assert _validate_resolver(" DOH:Cloudflare ") == "doh:cloudflare"
-    for value in ("doh:opendns", "udp:1.1.1.1", "", None):
+    for value in ("doh:opendns", "doh:quad9", "udp:1.1.1.1", "", None):
         with pytest.raises(ValueError):
             _validate_resolver(value)
+
+
+def test_every_advertised_resolver_is_queryable_over_http_1_1_json() -> None:
+    """The DoH client can only send an HTTP/1.1 GET expecting a JSON body.
+
+    Quad9 is the reason this test exists: its endpoint accepts RFC 8484 wire format over
+    HTTP/2 only, so advertising it meant offering a resolver that always failed
+    (see docs/evidence/2026-12-14-doh-quad9-http2.md).
+    """
+
+    for endpoint in _DOH_RESOLVERS.values():
+        parts = urllib.parse.urlsplit(endpoint)
+        assert parts.scheme == "https", endpoint
+        assert parts.hostname and parts.port in {None, 443}, endpoint
+        # Quad9 serves this JSON API only on :5053; an endpoint that needs another port is
+        # unreachable on networks that allow 443 alone.
+        assert parts.hostname != "dns.quad9.net", endpoint
 
 
 def test_resolve_dns_rejects_unknown_resolver_without_network_access() -> None:
@@ -680,7 +699,7 @@ def test_resolve_dns_doh_reports_agreement_when_paths_match(monkeypatch) -> None
         ],
     )
 
-    result = resolve_dns("example.com", resolver="doh:quad9")
+    result = resolve_dns("example.com", resolver="doh:google")
 
     observation = " ".join(result["observations"])
     assert "agree on the classification" in observation

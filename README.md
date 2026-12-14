@@ -129,7 +129,7 @@ configuration. Any OpenAI-compatible runtime that returns native `tool_calls` al
 
 | Tool | Purpose |
 |------|---------|
-| `resolve_dns` | Look up what IP addresses a hostname points to. By default it asks your own system. Add `resolver="doh:cloudflare"` (or `doh:google`, `doh:quad9`) and it also asks a public DNS-over-HTTPS server, then shows both answers side by side |
+| `resolve_dns` | Look up what IP addresses a hostname points to. By default it asks your own system. Add `resolver="doh:cloudflare"` (or `doh:google`) and it also asks a public DNS-over-HTTPS server, then shows both answers side by side |
 | `test_tcp` | Open one TCP connection to a host and port. Add `address=<IP>` to connect to one specific IP instead of whatever DNS returned |
 | `test_http` | Send HEAD, block redirects to another host, and fall back to a bodyless ranged GET when the server rejects HEAD |
 | `inspect_tls` | Check the TLS connection and read the certificate. Add `address=<IP>` to connect to one specific IP — the certificate is still checked against the hostname you reported |

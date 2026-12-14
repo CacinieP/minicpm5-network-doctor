@@ -44,8 +44,8 @@ Reading DNS results:
 - A successful TCP connection to a `fake-ip` address only proves that the local proxy accepted
   the connection; it carries no information about the real upstream. Use `test_http` or
   `inspect_tls` for upstream evidence.
-- Controlled comparison. `resolve_dns` with `resolver="doh:cloudflare"` (or `doh:google`,
-  `doh:quad9`) resolves the reported host through a fixed public DNS-over-HTTPS resolver and
+- Controlled comparison. `resolve_dns` with `resolver="doh:cloudflare"` (or `doh:google`)
+  resolves the reported host through a fixed public DNS-over-HTTPS resolver and
   returns that answer next to the system-resolver answer. `inspect_tls` and `test_tcp` accept an
   `address` argument, an IP literal for the same reported host, so the handshake can be attempted
   against a specific resolution path. When the two paths disagree, report the disagreement and

@@ -2,6 +2,28 @@
 
 All notable changes are documented here. The project follows semantic versioning.
 
+## 0.5.2 — 2026-12-14
+
+### Fixed
+
+- **`doh:quad9` could never succeed.** `resolve_dns(..., resolver="doh:quad9")` failed every time
+  with `DNS-over-HTTPS resolver replied HTTP 505`. Quad9's port-443 endpoint serves RFC 8484 wire
+  format over HTTP/2 only: it rejects the `application/dns-json` media type and rejects HTTP/1.1,
+  which is all this client can send. The option is **removed** instead of left advertised —
+  `resolver="doh:cloudflare"` or `"doh:google"` is unchanged and still returns the public answer
+  next to the system answer. Because the option never worked, this is shipped as a patch fix, but a
+  caller that passed `doh:quad9` now gets a `ValueError` naming the supported resolvers instead of a
+  failed lookup — bump to 0.6.0 at release time if you would rather signal it as a breaking change.
+- A regression test now asserts that every advertised resolver stays queryable with a plain
+  HTTP/1.1 GET expecting a JSON body, so a wire-format-only or HTTP/2-only endpoint cannot silently
+  return to the table.
+
+### Evidence
+
+- `docs/evidence/2026-12-14-doh-quad9-http2.md` — the measured status codes and bodies behind the
+  removal, plus what the measurements do not establish. Issue #12 tracks the alternative fixes
+  (repoint at Quad9's port-5053 JSON API, or move the transport to HTTP/2).
+
 ## 0.5.1 — 2026-09-18
 
 ### Fixed

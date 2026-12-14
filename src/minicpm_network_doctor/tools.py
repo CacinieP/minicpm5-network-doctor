@@ -20,7 +20,7 @@ from typing import Any
 
 from .scope import normalize_host, validate_tool_scope
 
-USER_AGENT = "minicpm-network-doctor/0.5.1"
+USER_AGENT = "minicpm-network-doctor/0.5.2"
 _HOST_LABEL = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$", re.IGNORECASE)
 
 
@@ -35,10 +35,15 @@ FAKE_IP_TCP_NOTE = (
 # Fixed public DoH endpoints. Plain UDP/53 to a public resolver is typically hijacked in
 # TUN mode while DNS-over-HTTPS is not, which is what makes this a usable second
 # resolution path for a controlled comparison.
+#
+# Every entry must answer a plain HTTP/1.1 GET with ``Accept: application/dns-json`` and
+# return a JSON body: that is all ``urllib`` can do here. Quad9 is deliberately absent --
+# https://dns.quad9.net/dns-query answers RFC 8484 wire format over HTTP/2 only and rejects
+# both the JSON media type and HTTP/1.1 (it returns 505), so it could never work as a
+# resolver in this table. See docs/evidence/2026-12-14-doh-quad9-http2.md.
 _DOH_RESOLVERS: dict[str, str] = {
     "doh:cloudflare": "https://cloudflare-dns.com/dns-query",
     "doh:google": "https://dns.google/resolve",
-    "doh:quad9": "https://dns.quad9.net/dns-query",
 }
 _DNS_RECORD_TYPES = {"A": 1, "AAAA": 28}
 _DNS_CNAME_TYPE = 5
@@ -735,7 +740,7 @@ TOOLS: dict[str, ToolSpec] = {
         name="resolve_dns",
         description=(
             "Resolve one hostname and report its IPv4 and IPv6 addresses. Use "
-            'resolver="doh:cloudflare" (or doh:google, doh:quad9) to also get the '
+            'resolver="doh:cloudflare" (or doh:google) to also get the '
             "system-resolver answer for the same host, which shows whether the local DNS "
             "path rewrites the destination."
         ),
@@ -752,8 +757,7 @@ TOOLS: dict[str, ToolSpec] = {
                     "type": "string",
                     "description": (
                         "'system' for the local resolver (default), or a fixed public "
-                        "DNS-over-HTTPS resolver: 'doh:cloudflare', 'doh:google', "
-                        "'doh:quad9'."
+                        "DNS-over-HTTPS resolver: 'doh:cloudflare' or 'doh:google'."
                     ),
                     "default": "system",
                 },
