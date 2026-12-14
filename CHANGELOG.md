@@ -2,6 +2,32 @@
 
 All notable changes are documented here. The project follows semantic versioning.
 
+## 0.6.3 — 2026-12-14
+
+### Fixed
+
+- **The DoH "timeout" was not a bound.** `resolve_dns` passed `timeout=8` to `urlopen`, which only
+  bounds socket operations after the connection is attempted — name resolution is not covered. On a
+  proxy-managed stack, an 8 s lookup was measured at **16.4 s** (one record type) and **35.3 s** (the
+  whole call), and the failure then looked like a network problem rather than a slow local resolver
+  (issue #15). The whole phase, including resolving the resolver's own hostname, is now bounded by an
+  8 s wall-clock budget enforced from the calling thread; over budget raises
+  `DNS-over-HTTPS lookup for <host> exceeded its 8s budget`.
+- **A and AAAA ran sequentially** for no reason — the two answers are independent — which doubled the
+  worst case. They are now issued in parallel.
+- A lookup that raised left its sibling thread running with the network call still in flight; the
+  executor now waits for lookups that already finished (even by raising) and only abandons a thread
+  that is stuck, which is the case the budget exists for. Caught by a socket leak in the test suite:
+  the abandoned thread reached the real `socket.getaddrinfo` after the test had patched it out.
+
+### Known trade-off
+
+- On a genuinely slow egress (this machine measured 8-16 s TCP connects at the time), the comparison
+  now fails fast at 8 s instead of eventually succeeding at 16-35 s. That is deliberate: a diagnostic
+  step that can block for half a minute is worse than an honest "comparison unavailable", and the
+  system prompt already tells the model to say causality is unconfirmed in that case. `_DOH_BUDGET_SECONDS`
+  is a single module constant if the value needs raising.
+
 ## 0.6.2 — 2026-12-14
 
 ### Fixed

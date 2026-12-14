@@ -146,6 +146,12 @@ DNS · TCP · HTTP · TLS · 代理环境 · hosts 文件 · 系统信息
 - `address=<IP>`：让 `test_tcp` 或 `inspect_tls` 连到某个指定 IP。配合上面那次查询，可以直接连
   公网 IP，而不是那个假地址。
 
+整个 DoH 阶段——A 与 AAAA 两种记录、含解析解析器自身主机名——并发执行，并且**整段限制在 8 秒**
+真实时间里。这个限制是有意为之：`urlopen(timeout=…)` 管不到域名解析，所以在解析 `dns.google`
+本身就卡住的网络里，一次"8 秒"的查询被实测到 16–35 秒。超时会直接返回
+`DNS-over-HTTPS lookup for <host> exceeded its 8s budget`，而不是长时间静默卡住；这时诚实的结论是
+"对照不可用"，而不是"目标坏了"。
+
 如果两边答案不一致，说明你本地的 DNS 改写了目标地址——照实这么说，而不是去怪网站。
 
 `address` 里的 IP 不是新目标：主机名仍然必须是你报告过的那一个，`address` 也只能填 IP，不能填
