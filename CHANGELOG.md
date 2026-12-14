@@ -12,11 +12,11 @@ All notable changes are documented here. The project follows semantic versioning
   the log tail on timeout. `stop` signals only the PID recorded in its own pid file and only while
   that PID still looks like the `llama-server` it started, then escalates to `SIGKILL` after
   `MINICPM_STOP_TIMEOUT` seconds (default 30). `status`, `log`, `restart` and a menu (double-click)
-  round it out. Port, host, alias, model file,
-  binary, context and log path come from environment variables, and the defaults match the README's
-  reference configuration and the CLI's default endpoint, so `start` leaves
-  `minicpm-network-doctor --check-server` green with no extra flags. It installs no login item and
-  never runs `sudo` — keeping a 2B model resident after a reboot stays the operator's decision.
+  round it out. Port, host, alias, model file, binary, context and log path come from environment
+  variables, and the defaults match the README's reference configuration and the CLI's default
+  endpoint, so `start` leaves `minicpm-network-doctor --check-server` green with no extra flags. It
+  installs no login item and never runs `sudo` — keeping a 2B model resident after a reboot stays the
+  operator's decision.
 - `tests/test_server_script.py` — offline checks for the wrapper: argument handling, a missing
   binary or model file failing before anything is spawned, a stale pid file never being signalled,
   an unmanaged listener being reported rather than killed or double-loaded, a start timeout that
