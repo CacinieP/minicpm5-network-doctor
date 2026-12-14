@@ -2,6 +2,28 @@
 
 All notable changes are documented here. The project follows semantic versioning.
 
+## 0.6.1 — 2026-12-14
+
+### Fixed
+
+- **`Verification:` could name an internal tool instead of a command the user can run.** The system
+  prompt asks for one shell command, and the runtime treated the section as satisfied as soon as the
+  literal string `Verification:` appeared. A 2B model therefore shipped answers like
+  `Verification: 运行 test_http https://example.com` — a tool only the agent can execute, so following
+  the advice produced `command not found` (issue #18, reproduced on both llama-server and ollama).
+  The runtime now reads that section only (naming tools inside `Evidence` stays fine, since it
+  describes what ran), and:
+  - asks for **one** rewrite, keeping the evidence, when the section names any of the seven runtime
+    tools as a whole word — one extra turn, only when the turn budget allows it;
+  - otherwise returns the answer with `verification_names_internal_tool`, so `--json` consumers and
+    the human reader both learn that the last section is not runnable.
+
+### Evidence
+
+- `tests/test_agent.py` covers the repair, the single-attempt limit, the "no turn left" path, whole-word
+  matching (`test_httpd`, `test-http`, `minicpm-network-doctor` do not fire), and that tool names in
+  `Evidence` do not trigger a rewrite.
+
 ## 0.6.0 — 2026-12-14
 
 ### Added

@@ -8,7 +8,7 @@ from typing import Any
 
 from .prompt import load_system_prompt
 from .scope import extract_targets
-from .tools import execute_tool, openai_tools, tool_result_json
+from .tools import TOOLS, execute_tool, openai_tools, tool_result_json
 
 _REQUIRED_SECTIONS = ("Diagnosis:", "Evidence:", "Recommended action:", "Verification:")
 _NON_EVIDENCE_ERRORS = {
@@ -23,6 +23,11 @@ _NON_EVIDENCE_ERRORS = {
 # and produce the final diagnosis. Small models tend to keep calling tools
 # indefinitely when left on tool_choice="auto".
 _SYNTHESIS_NUDGE_AFTER = 3
+# A Verification line that names one of this runtime's own tools is not something the user can run.
+# One rewrite is worth the extra turn; beyond that the answer is returned with a warning instead of
+# burning the budget on a 2B model that will not change its mind.
+_VERIFICATION_REPAIR_LIMIT = 1
+_VERIFICATION_MARKER = "Verification:"
 
 
 class NetworkDoctorError(RuntimeError):
@@ -128,6 +133,31 @@ def _is_timeout_error(exc: BaseException) -> bool:
     if cause is not None and cause is not exc:
         return _is_timeout_error(cause)
     return False
+
+
+def _section_body(text: str, marker: str) -> str:
+    """Return the text after ``marker``, stopping at the next required section."""
+    start = text.find(marker)
+    if start < 0:
+        return ""
+    start += len(marker)
+    end = len(text)
+    for other in _REQUIRED_SECTIONS:
+        position = text.find(other, start)
+        if position != -1:
+            end = min(end, position)
+    return text[start:end]
+
+
+def _internal_tools_named(text: str) -> list[str]:
+    """Names of runtime tools mentioned in ``text``, as whole words, in reading order."""
+    lowered = text.lower()
+    found: list[tuple[int, str]] = []
+    for name in TOOLS:
+        match = re.search(rf"(?<![\w]){re.escape(name)}(?![\w])", lowered)
+        if match is not None:
+            found.append((match.start(), name))
+    return [name for _, name in sorted(found)]
 
 
 def _response_message(response: Any) -> Any:
@@ -308,6 +338,7 @@ class NetworkDoctor:
         tool_name_streak = 0
         non_convergence_reason: str | None = None
         synthesis_nudge_sent = False
+        verification_repairs = 0
 
         for turn in range(1, self.max_steps + 1):
             # Force a tool call on the first turn so the model must gather evidence
@@ -382,8 +413,39 @@ class NetworkDoctor:
                 missing_sections = [
                     section for section in _REQUIRED_SECTIONS if section not in content
                 ]
+                # The user cannot run resolve_dns/test_http/... from a shell, so a Verification
+                # line naming one of them is not a verification step. Ask for one rewrite while
+                # turns remain; past that, return the answer and say what is wrong with it.
+                named = (
+                    []
+                    if missing_sections
+                    else _internal_tools_named(_section_body(content, _VERIFICATION_MARKER))
+                )
                 if missing_sections:
                     warnings.append("model_answer_missing_required_sections")
+                elif (
+                    named
+                    and verification_repairs < _VERIFICATION_REPAIR_LIMIT
+                    and turn < self.max_steps
+                ):
+                    verification_repairs += 1
+                    messages.append(_assistant_message(message))
+                    messages.append(
+                        {
+                            "role": "user",
+                            "content": (
+                                "Your Verification section names this runtime's own tool(s): "
+                                f"{', '.join(named)}. The user cannot run those. Rewrite the four "
+                                "sections with the same evidence, but make Verification exactly "
+                                "one shell command the user can run themselves."
+                            ),
+                        }
+                    )
+                    continue
+                elif named:
+                    warning = "verification_names_internal_tool"
+                    if warning not in warnings:
+                        warnings.append(warning)
                 return DiagnosisResult(
                     text=content,
                     model_turns=turn,
