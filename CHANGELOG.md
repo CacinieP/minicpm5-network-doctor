@@ -2,6 +2,29 @@
 
 All notable changes are documented here. The project follows semantic versioning.
 
+## 0.6.4 — 2026-12-14
+
+### Added
+
+- **A local trust-store failure is now labelled, not blamed on the site.** Installing with
+  `uv tool` (python-build-standalone) on macOS surfaced an incomplete OpenSSL root set: every HTTPS
+  tool call failed with `CERTIFICATE_VERIFY_FAILED: unable to get local issuer certificate`, which for a
+  *network diagnostician* is the worst possible output — a fabricated certificate finding about a
+  healthy site (issue #19). Tool results now carry `error_classification: local_trust_store` plus an
+  observation pointing at `SSL_CERT_FILE` when the verify failure names a missing issuer, so both the
+  model and the user can tell "your machine cannot see the CA" from "the site's certificate is wrong".
+  The detection is message-based, because `urllib` wraps the `ssl` error inside `URLError`.
+- The system prompt explains that classification, so the model does not turn it into a certificate
+  diagnosis.
+- `README.md` / `README_CN.md`: a troubleshooting entry with the one-line check
+  (`ssl.get_default_verify_paths()`) and the two fixes (a complete `SSL_CERT_FILE`, or a Homebrew
+  Python for the install).
+
+### Note
+
+- Expired, hostname-mismatched and self-signed failures are deliberately **not** classified this way;
+  only "cannot see a signing CA" is, and a test pins that distinction.
+
 ## 0.6.3 — 2026-12-14
 
 ### Fixed

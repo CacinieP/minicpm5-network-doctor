@@ -535,6 +535,26 @@ minicpm-network-doctor/
 └── README_CN.md
 ```
 
+### Every HTTPS check reports a certificate failure
+
+If `test_http` and `inspect_tls` both fail with
+`CERTIFICATE_VERIFY_FAILED: unable to get local issuer certificate`, the problem is usually the
+**interpreter's own CA bundle**, not the site: pyenv, `python-build-standalone` and `uv tool` installs
+on macOS sometimes resolve to an incomplete OpenSSL root set, and then every HTTPS check fails the same
+way while the same URL loads in a browser. The tool labels this case for you:
+`error_classification: local_trust_store` plus an observation saying so.
+
+```console
+# confirm what the interpreter is using
+python -c "import ssl; print(ssl.get_default_verify_paths())"
+
+# point it at a complete bundle for this shell, then re-run
+SSL_CERT_FILE=/opt/homebrew/etc/openssl@3/cert.pem minicpm-network-doctor --check-server
+```
+
+Using a Homebrew Python for the install avoids it entirely (`uv tool install --python
+/opt/homebrew/bin/python3.14 ...`).
+
 ## Development
 
 ```bash

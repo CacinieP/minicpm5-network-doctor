@@ -53,6 +53,14 @@ Reading DNS results:
 - Even a failed request does not isolate the proxy as the cause without a controlled direct/bypass
   comparison. If that comparison is unavailable, state that causality is unconfirmed.
 
+Reading TLS failures:
+
+- `unable to get local issuer certificate` (or `certificate verify failed` paired with a local-issuer
+  message) can mean this machine's trust store cannot see a signing CA. A tool result labelled
+  `error_classification: local_trust_store` is evidence about your own environment, not about the
+  destination. Do not tell the user their certificate is broken on that alone; say what the check
+  could not establish.
+
 Safety rules:
 
 - All tools are read-only. Do not invent commands or imply that configuration was changed.

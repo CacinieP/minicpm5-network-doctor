@@ -5,6 +5,7 @@ import io
 import json
 import math
 import socket
+import ssl
 import time
 import urllib.error
 import urllib.parse
@@ -993,3 +994,58 @@ def test_doh_budget_failure_surfaces_as_a_tool_error(monkeypatch) -> None:
     assert result["ok"] is False
     assert result["error_type"] == "ValueError"
     assert "budget" in result["error"]
+
+
+def _http_opener_that_raises(monkeypatch, error: Exception) -> None:
+    class Opener:
+        def open(self, request, timeout):  # noqa: ARG002
+            raise error
+
+    monkeypatch.setattr(
+        "minicpm_network_doctor.tools.urllib.request.build_opener", lambda *args: Opener()
+    )
+
+
+def test_local_trust_store_failure_is_classified_not_blamed_on_the_site(monkeypatch) -> None:
+    """A missing CA bundle is a property of this machine, not of the destination."""
+
+    _http_opener_that_raises(
+        monkeypatch,
+        ssl.SSLError(
+            "certificate verify failed: unable to get local issuer certificate (_ssl.c:1032)"
+        ),
+    )
+
+    result = execute_tool("test_http", {"url": "https://example.com"})
+
+    assert result["ok"] is False
+    assert result["error_classification"] == "local_trust_store"
+    note = " ".join(result["observations"])
+    assert "SSL_CERT_FILE" in note
+    assert "not" in note and "certificate is wrong" in note
+
+
+def test_urlerror_wrapped_trust_store_failure_is_also_classified(monkeypatch) -> None:
+    """urllib wraps the SSL error, so the message - not the exception type - decides."""
+
+    _http_opener_that_raises(
+        monkeypatch,
+        urllib.error.URLError(
+            "[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local "
+            "issuer certificate (_ssl.c:1032)"
+        ),
+    )
+
+    result = execute_tool("test_http", {"url": "https://example.com"})
+
+    assert result["error_classification"] == "local_trust_store"
+
+
+def test_other_tls_failures_are_not_classified_as_a_trust_store_problem(monkeypatch) -> None:
+    _http_opener_that_raises(monkeypatch, ssl.SSLError("certificate has expired"))
+
+    result = execute_tool("test_http", {"url": "https://example.com"})
+
+    assert result["ok"] is False
+    assert "error_classification" not in result
+    assert "observations" not in result

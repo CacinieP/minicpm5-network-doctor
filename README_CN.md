@@ -459,6 +459,25 @@ minicpm-network-doctor/
 └── README.md
 ```
 
+### 所有 HTTPS 检查都报证书错误
+
+如果 `test_http` 和 `inspect_tls` 都报
+`CERTIFICATE_VERIFY_FAILED: unable to get local issuer certificate`，问题通常出在**解释器自己的
+CA 证书库**，而不是网站：macOS 上 pyenv、`python-build-standalone`、`uv tool` 装的 Python 有时
+会落到不完整的 OpenSSL 根证书上，于是所有 HTTPS 检查都以同样方式失败，而同一个网址在浏览器里
+却是正常的。工具会把这种情况标出来：`error_classification: local_trust_store`，并附一条说明。
+
+```console
+# 先确认解释器在用什么
+python -c "import ssl; print(ssl.get_default_verify_paths())"
+
+# 当前 shell 指到一个完整证书库后再跑
+SSL_CERT_FILE=/opt/homebrew/etc/openssl@3/cert.pem minicpm-network-doctor --check-server
+```
+
+用 Homebrew 的 Python 安装可以直接绕开这个问题（`uv tool install --python
+/opt/homebrew/bin/python3.14 ...`）。
+
 ## 开发
 
 ```bash
