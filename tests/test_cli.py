@@ -274,6 +274,11 @@ def test_check_server_cli_success_and_json_error(monkeypatch, capsys) -> None:
     assert json.loads(capsys.readouterr().out) == {
         "schema_version": 1,
         "status": "error",
+        "text": "",
+        "model_turns": 0,
+        "targets": [],
+        "warnings": [],
+        "tool_events": [],
         "error": "offline",
     }
 
@@ -428,3 +433,57 @@ def test_max_tokens_rejects_out_of_range_values(monkeypatch) -> None:
         with pytest.raises(SystemExit):
             main(["--max-tokens", value, "example.com"])
     assert parser is not None
+
+
+def test_json_envelope_has_the_same_keys_for_success_and_failure(monkeypatch, capsys) -> None:
+    """Documented consumer pattern: read status, targets and tool_events on every payload."""
+
+    class FakeOpenAI:
+        def __init__(self, **kwargs) -> None:  # noqa: ARG002
+            pass
+
+    class FakeDoctor:
+        def __init__(self, client, **kwargs) -> None:  # noqa: ARG002
+            pass
+
+        def diagnose(self, prompt):
+            from minicpm_network_doctor.agent import DiagnosisResult
+
+            if prompt != "example.com":
+                raise ValueError(
+                    "query must include the affected hostname, IP address, or HTTP(S) URL"
+                )
+            return DiagnosisResult(
+                text="Diagnosis: ok.",
+                model_turns=1,
+                tool_events=(),
+                targets=("example.com",),
+            )
+
+    monkeypatch.setattr("openai.OpenAI", FakeOpenAI)
+    monkeypatch.setattr("minicpm_network_doctor.cli.NetworkDoctor", FakeDoctor)
+
+    assert main(["--skip-server-check", "--json", "example.com"]) == 0
+    success = json.loads(capsys.readouterr().out)
+
+    assert main(["--skip-server-check", "--json", "no-target-here"]) == 1
+    failure = json.loads(capsys.readouterr().out)
+
+    assert success["status"] == "complete"
+    assert failure["status"] == "error"
+    assert set(failure) - set(success) == {"error"}
+    assert set(success) == {
+        "schema_version",
+        "status",
+        "text",
+        "model_turns",
+        "targets",
+        "warnings",
+        "tool_events",
+    }
+    # The documented consumer pattern must not raise on either payload.
+    for payload in (success, failure):
+        assert isinstance(payload["targets"], list)
+        assert isinstance(payload["warnings"], list)
+        assert isinstance(payload["tool_events"], list)
+        assert isinstance(payload["text"], str)
