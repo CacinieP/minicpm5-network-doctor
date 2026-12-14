@@ -21,6 +21,16 @@ Use the local MiniCPM5 agent to collect a small amount of relevant evidence, exp
    `--use-model-proxy` when the configured local server is intentionally reached through a proxy;
    use `--no-model-proxy` to force a direct remote connection.
 
+   If the model server is not up, start it with the bundled wrapper instead of crafting a
+   `llama-server` command line, and stop it again when the diagnosis is finished so the model does
+   not sit in memory:
+
+   ```bash
+   scripts/minicpm-server.command start
+   scripts/minicpm-server.command status
+   scripts/minicpm-server.command stop
+   ```
+
 3. Run the focused diagnosis. Use `--progress` when live evidence on stderr is useful, and `--json`
    when the caller needs the stable status, targets, warnings, and complete tool trace:
 

@@ -1,0 +1,9 @@
+# Files the README links to or tells you to run, which setuptools would otherwise leave out of
+# the sdist (tests/ are included by default, so a test that exercises scripts/ must ship too).
+include LICENSE
+include README.md
+include README_CN.md
+include CHANGELOG.md
+recursive-include scripts *.command *.py
+recursive-include skills *.md *.yaml
+recursive-include docs *.md

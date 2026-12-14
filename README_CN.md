@@ -225,9 +225,30 @@ llama-server \
   --parallel 1
 ```
 
-OpenAI 兼容端点是 `http://127.0.0.1:8080/v1`，也就是 CLI 的默认值。在 macOS 上可以用一个
-`.command` 菜单脚本包住这行命令，把启动/停止/看日志从诊断流程里剥出去；已验证的启动配置和
-请求行为见 [llama.cpp 实测记录](docs/evidence/2026-09-17-llama-cpp-2b.md)。
+OpenAI 兼容端点是 `http://127.0.0.1:8080/v1`，也就是 CLI 的默认值。已验证的启动配置和请求行为
+见 [llama.cpp 实测记录](docs/evidence/2026-09-17-llama-cpp-2b.md)。
+
+#### 启动/停止脚本（macOS 与 Linux）
+
+`scripts/minicpm-server.command` 就是上面那行命令的封装，把启动、停止、重启、状态、看日志从
+诊断流程里剥出去：
+
+```bash
+scripts/minicpm-server.command start     # 后台启动，等到 /health 返回 ok
+scripts/minicpm-server.command status    # 进程号、健康状态、已加载的模型名
+scripts/minicpm-server.command stop      # 先 SIGTERM，超过 30 秒才 SIGKILL
+```
+
+双击这个文件（或在终端里不带参数运行）会打开一个小菜单。默认值与上面的参考配置一致，可用
+环境变量覆盖：`MINICPM_MODEL_FILE`（默认在 `~/models` 里找 Q4_K_M → Q8_0 → 任意
+`MiniCPM5-2B-*.gguf`）、`MINICPM_LLAMA_SERVER`（默认走 `PATH` 里的 `llama-server`）、
+`MINICPM_PORT`（8080）、`MINICPM_HOST`（127.0.0.1）、`MINICPM_ALIAS`（minicpm5-2b）、
+`MINICPM_CTX`（65536）、`MINICPM_GPU_LAYERS`（99）、`MINICPM_SERVER_ARGS`（追加参数）、
+`MINICPM_LOG`、`MINICPM_START_TIMEOUT`（180 秒）、`MINICPM_STOP_TIMEOUT`（30 秒）。
+
+它**不会**装开机自启、不会重启后自动拉起——那是上面 `launchd`/`systemd` 那一节的取舍，让 2B
+模型常驻是内存上的决定，不该是默认值。它也不会在端口已有人应答时重复加载第二个模型，更不会对
+"看起来不是它启动的 llama-server" 的进程发信号。
 
 <details>
 <summary><b>替代后端：SGLang（Linux / NVIDIA GPU）</b></summary>

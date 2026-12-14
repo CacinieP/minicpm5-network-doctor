@@ -262,9 +262,38 @@ llama-server \
 ```
 
 The OpenAI-compatible endpoint is then `http://127.0.0.1:8080/v1`, which is what the CLI defaults
-to. On macOS, a `.command` menu wrapper around this invocation keeps start/stop/log handling out
-of the diagnosis loop; see [llama.cpp evidence](docs/evidence/2026-09-17-llama-cpp-2b.md) for the
-verified launch configuration and measured request behavior.
+to. See [llama.cpp evidence](docs/evidence/2026-09-17-llama-cpp-2b.md) for the verified launch
+configuration and measured request behavior.
+
+#### Start/stop wrapper (macOS and Linux)
+
+`scripts/minicpm-server.command` runs exactly that command line for you, with start/stop/restart/
+status/log handling, so the model server stays out of the diagnosis loop:
+
+```bash
+scripts/minicpm-server.command start     # background it, wait until /health answers
+scripts/minicpm-server.command status    # pid, health, and the served model ids
+scripts/minicpm-server.command stop      # SIGTERM the pid it started, SIGKILL only after 30s
+```
+
+Double-clicking the file (or running it with no arguments in a terminal) opens a small menu. Defaults
+match the reference configuration above; override them with environment variables:
+
+| Variable | Default |
+|---|---|
+| `MINICPM_MODEL_FILE` | first of `~/models/MiniCPM5-2B-Q4_K_M.gguf`, `~/models/MiniCPM5-2B-Q8_0.gguf`, `~/models/MiniCPM5-2B-*.gguf` |
+| `MINICPM_LLAMA_SERVER` | `llama-server` from `PATH` |
+| `MINICPM_PORT` / `MINICPM_HOST` | `8080` / `127.0.0.1` |
+| `MINICPM_ALIAS` | `minicpm5-2b` (matches the CLI's default `--model`) |
+| `MINICPM_CTX` / `MINICPM_GPU_LAYERS` | `65536` / `99` |
+| `MINICPM_SERVER_ARGS` | empty; appended to the launch line |
+| `MINICPM_LOG` | `~/Library/Logs/minicpm-server.log` (`.local/state/minicpm-server/server.log` on Linux) |
+| `MINICPM_START_TIMEOUT` / `MINICPM_STOP_TIMEOUT` | `180` / `30` seconds |
+
+It deliberately does **not** install a login item or restart the server after a reboot — that is the
+`launchd`/`systemd` decision described above, and keeping a 2B model resident by default is a memory
+choice, not a default. It also refuses to start while something already answers on the port, and it
+will not signal a PID that does not look like the `llama-server` it started.
 
 <details>
 <summary><b>Alternative backend: SGLang (Linux / NVIDIA GPU)</b></summary>
@@ -477,6 +506,10 @@ minicpm-network-doctor/
 │   ├── scope.py               # Runtime target extraction and enforcement
 │   ├── system_prompt.md       # Small-model diagnostic policy
 │   └── tools.py               # Read-only diagnostic tools
+├── scripts/
+│   ├── minicpm-server.command # Start/stop wrapper for the llama-server backend
+│   ├── verify_metadata.py
+│   └── verify_package.py
 ├── skills/
 │   └── minicpm-network-doctor/
 ├── docs/benchmark-plan.md     # Planned real-model E2E evaluation

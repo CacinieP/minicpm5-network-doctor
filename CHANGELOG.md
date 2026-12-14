@@ -2,6 +2,41 @@
 
 All notable changes are documented here. The project follows semantic versioning.
 
+## 0.6.0 — 2026-12-14
+
+### Added
+
+- **`scripts/minicpm-server.command`** — the start/stop wrapper the README has been referring to.
+  `start` backgrounds the reference `llama-server` invocation, refuses to start while something
+  already answers on the port, and waits on `/health` (llama-server answers 503 while loading) with
+  the log tail on timeout. `stop` signals only the PID recorded in its own pid file and only while
+  that PID still looks like the `llama-server` it started, then escalates to `SIGKILL` after
+  `MINICPM_STOP_TIMEOUT` seconds (default 30). `status`, `log`, `restart` and a menu (double-click)
+  round it out. Port, host, alias, model file, binary, context and log path come from environment
+  variables, and the defaults match the README's reference configuration and the CLI's default
+  endpoint, so `start` leaves `minicpm-network-doctor --check-server` green with no extra flags. It
+  installs no login item and never runs `sudo` — keeping a 2B model resident after a reboot stays the
+  operator's decision.
+- `tests/test_server_script.py` — offline checks for the wrapper: argument handling, a missing
+  binary or model file failing before anything is spawned, a stale pid file never being signalled,
+  an unmanaged listener being reported rather than killed or double-loaded, a start timeout that
+  reports the log instead of hanging, and `SIGTERM` escalation to `SIGKILL` for a server that ignores
+  the signal.
+- The macOS/Linux setup in both READMEs now points at the wrapper with its environment variables
+  instead of describing a `.command` file that did not exist.
+
+### Changed
+
+- The bundled skill tells an agent to use the wrapper to start and stop the model server rather than
+  assembling a `llama-server` command line by hand.
+
+### Fixed
+
+- The sdist shipped `tests/` but not `scripts/`, so a source install would have carried a test for a
+  file it did not contain — and the README's new setup step would have pointed at nothing. A
+  `MANIFEST.in` now ships `scripts/`, `skills/` and `docs/`, i.e. everything the README links to or
+  tells you to run.
+
 ## 0.5.2 — 2026-12-14
 
 ### Fixed
