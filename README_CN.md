@@ -122,7 +122,7 @@ DNS · TCP · HTTP · TLS · 代理环境 · hosts 文件 · 系统信息
 
 | 工具 | 用途 |
 |------|------|
-| `resolve_dns` | 查一个主机名指向哪些 IP。默认问你自己系统里的 DNS；加上 `resolver="doh:cloudflare"`（或 `doh:google`、`doh:quad9`）还会问一个公共 DNS-over-HTTPS 服务器，并把两边答案并排显示 |
+| `resolve_dns` | 查一个主机名指向哪些 IP。默认问你自己系统里的 DNS；加上 `resolver="doh:cloudflare"`（或 `doh:google`）还会问一个公共 DNS-over-HTTPS 服务器，并把两边答案并排显示 |
 | `test_tcp` | 对一个主机和端口发起一次 TCP 连接。加上 `address=<IP>` 就连到指定 IP，而不是 DNS 返回的那个 |
 | `test_http` | 发送 HEAD，拦截跳转到其他主机；服务器不接受 HEAD 时改用不读取正文的 Range GET |
 | `inspect_tls` | 检查 TLS 连接并读证书。加上 `address=<IP>` 连到指定 IP，但证书仍按你报告的主机名校验 |
