@@ -11,9 +11,11 @@ from minicpm_network_doctor.agent import (
     StepLimitError,
     ToolEvent,
     _build_partial_text,
+    _internal_tools_named,
     _is_unsupported_reasoning_effort,
     _is_unsupported_tool_choice,
     _response_message,
+    _section_body,
 )
 from minicpm_network_doctor.prompt import load_system_prompt
 
@@ -597,3 +599,132 @@ def test_timeout_without_evidence_still_raises(monkeypatch) -> None:
 
     with pytest.raises(NetworkDoctorError, match="request failed"):
         NetworkDoctor(fake, max_steps=2, system_prompt="test prompt").diagnose("Check example.com")
+
+
+GOOD_ANSWER = (
+    "Diagnosis: DNS works.\n\n"
+    "Evidence: resolve_dns returned 104.16.1.1 and test_http returned 200.\n\n"
+    "Recommended action: none.\n\n"
+    "Verification: curl -I https://example.com --max-time 10"
+)
+
+
+def _answer_with_verification(verification: str) -> str:
+    return (
+        "Diagnosis: DNS works.\n\n"
+        "Evidence: resolve_dns returned 104.16.1.1.\n\n"
+        "Recommended action: none.\n\n"
+        f"Verification: {verification}"
+    )
+
+
+def _first_turn(fake) -> SimpleNamespace:
+    return fake
+
+
+def _tool_then(*answers: str):
+    return [
+        _response(tool_calls=[_tool_call("resolve_dns", {"host": "example.com"})]),
+        *[_response(content=answer) for answer in answers],
+    ]
+
+
+def test_section_body_stops_at_the_next_required_section() -> None:
+    text = "Diagnosis: a\nEvidence: b\nRecommended action: c\nVerification: curl -I x"
+
+    assert _section_body(text, "Verification:").strip() == "curl -I x"
+    assert _section_body(text, "Evidence:").strip() == "b"
+    assert _section_body("Diagnosis: no verification here", "Verification:") == ""
+
+
+def test_internal_tool_detection_uses_whole_words() -> None:
+    assert _internal_tools_named("run test_http https://x now") == ["test_http"]
+    assert _internal_tools_named("run TEST_HTTP please") == ["test_http"]
+    assert _internal_tools_named("inspect_proxy_environment and inspect_tls") == [
+        "inspect_proxy_environment",
+        "inspect_tls",
+    ]
+    # Near-misses must not fire: a longer identifier, a hyphenated label, or our own CLI name.
+    assert _internal_tools_named("test_httpd and test-http and minicpm-network-doctor") == []
+    assert _internal_tools_named("curl -I https://example.com") == []
+
+
+def test_verification_naming_an_internal_tool_is_repaired_once(monkeypatch) -> None:
+    fake = _client(
+        _tool_then(
+            _answer_with_verification("run test_http https://example.com"),
+            _answer_with_verification("curl -I https://example.com --max-time 10"),
+        )
+    )
+    monkeypatch.setattr(
+        "minicpm_network_doctor.agent.execute_tool",
+        lambda name, arguments, **kwargs: {"ok": True, "host": arguments["host"]},
+    )
+
+    result = NetworkDoctor(fake, max_steps=6, system_prompt="test prompt").diagnose(
+        "Check example.com"
+    )
+
+    assert result.status == "complete"
+    assert result.model_turns == 3
+    assert result.warnings == ()
+    assert "curl -I https://example.com" in result.text
+    repair_request = fake.fake_completions.requests[2]
+    repair_prompt = repair_request["messages"][-1]["content"]
+    assert repair_request["messages"][-1]["role"] == "user"
+    assert "test_http" in repair_prompt
+    assert "shell command the user can run" in repair_prompt
+
+
+def test_verification_repair_is_attempted_only_once(monkeypatch) -> None:
+    stubborn = _answer_with_verification("run test_http https://example.com")
+    fake = _client(_tool_then(stubborn, stubborn, GOOD_ANSWER))
+    monkeypatch.setattr(
+        "minicpm_network_doctor.agent.execute_tool",
+        lambda name, arguments, **kwargs: {"ok": True, "host": arguments["host"]},
+    )
+
+    result = NetworkDoctor(fake, max_steps=6, system_prompt="test prompt").diagnose(
+        "Check example.com"
+    )
+
+    # tool turn + first answer + one repair; the third scripted answer is never requested.
+    assert len(fake.fake_completions.requests) == 3
+    assert result.model_turns == 3
+    assert result.warnings == ("verification_names_internal_tool",)
+    assert result.status == "complete"
+
+
+def test_verification_repair_needs_a_turn_left_in_the_budget(monkeypatch) -> None:
+    fake = _client(
+        _tool_then(
+            _answer_with_verification("run test_http https://example.com"),
+            _answer_with_verification("curl -I https://example.com"),
+        )
+    )
+    monkeypatch.setattr(
+        "minicpm_network_doctor.agent.execute_tool",
+        lambda name, arguments, **kwargs: {"ok": True, "host": arguments["host"]},
+    )
+
+    result = NetworkDoctor(fake, max_steps=2, system_prompt="test prompt").diagnose(
+        "Check example.com"
+    )
+
+    assert result.model_turns == 2
+    assert len(fake.fake_completions.requests) == 2
+    assert result.warnings == ("verification_names_internal_tool",)
+
+
+def test_tool_names_in_the_evidence_section_do_not_trigger_a_repair(monkeypatch) -> None:
+    fake = _client(_tool_then(GOOD_ANSWER))
+    monkeypatch.setattr(
+        "minicpm_network_doctor.agent.execute_tool",
+        lambda name, arguments, **kwargs: {"ok": True, "host": arguments["host"]},
+    )
+
+    result = NetworkDoctor(fake, system_prompt="test prompt").diagnose("Check example.com")
+
+    assert len(fake.fake_completions.requests) == 2
+    assert result.warnings == ()
+    assert "resolve_dns" in result.text
