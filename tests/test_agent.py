@@ -813,3 +813,83 @@ def test_the_same_offence_is_repaired_only_once_across_sections(monkeypatch) -> 
 
     assert len(fake.fake_completions.requests) == 3
     assert result.warnings == ("recommended_action_names_internal_tool",)
+
+
+def _failing_client(turns_before_failure: int, error: Exception):
+    """A client that answers with tool calls, then raises on the failing turn."""
+    responses = [
+        _response(tool_calls=[_tool_call("resolve_dns", {"host": "example.com"}, f"c{i}")])
+        for i in range(turns_before_failure)
+    ]
+    completions = FakeCompletions(responses)
+
+    def create(**kwargs):
+        completions.requests.append(kwargs)
+        try:
+            return next(completions.responses)
+        except StopIteration:
+            raise error from None
+
+    client = SimpleNamespace(
+        chat=SimpleNamespace(completions=SimpleNamespace(create=create)),
+    )
+    return client, completions
+
+
+def test_request_failure_reports_the_turns_spent(monkeypatch) -> None:
+    client, completions = _failing_client(2, RuntimeError("connection reset"))
+    monkeypatch.setattr(
+        "minicpm_network_doctor.agent.execute_tool",
+        lambda name, arguments, **kwargs: {"ok": True, "host": arguments["host"]},
+    )
+
+    with pytest.raises(NetworkDoctorError) as caught:
+        NetworkDoctor(client, max_steps=6, system_prompt="test prompt").diagnose(
+            "Check example.com"
+        )
+
+    assert caught.value.model_turns == 3
+    assert len(completions.requests) == 3
+
+
+def test_empty_completion_failure_reports_the_turn(monkeypatch) -> None:
+    client, completions = _failing_client(1, RuntimeError("unused"))
+    # Second turn returns an empty message instead of raising.
+    completions.responses = iter(
+        [
+            _response(tool_calls=[_tool_call("resolve_dns", {"host": "example.com"})]),
+            _response(content=None, tool_calls=[]),
+        ]
+    )
+    monkeypatch.setattr(
+        "minicpm_network_doctor.agent.execute_tool",
+        lambda name, arguments, **kwargs: {"ok": True, "host": arguments["host"]},
+    )
+
+    with pytest.raises(NetworkDoctorError, match="neither text nor tool calls") as caught:
+        NetworkDoctor(client, max_steps=6, system_prompt="test prompt").diagnose(
+            "Check example.com"
+        )
+
+    assert caught.value.model_turns == 2
+
+
+def test_step_limit_reports_the_turn_budget(monkeypatch) -> None:
+    """No usable evidence at all: the hard failure still says how many turns it spent."""
+
+    def create(**kwargs):  # noqa: ARG001
+        return _response(tool_calls=[_tool_call("resolve_dns", {"host": "example.com"})])
+
+    client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+
+    def unusable(name, arguments, **kwargs):  # noqa: ARG001
+        raise ValueError("bad arguments")
+
+    monkeypatch.setattr("minicpm_network_doctor.agent.execute_tool", unusable)
+
+    with pytest.raises(StepLimitError) as caught:
+        NetworkDoctor(client, max_steps=2, system_prompt="test prompt").diagnose(
+            "Check example.com"
+        )
+
+    assert caught.value.model_turns == 2

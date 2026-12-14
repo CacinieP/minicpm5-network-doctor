@@ -37,7 +37,15 @@ _SECTION_REPAIR_LIMIT = 1
 
 
 class NetworkDoctorError(RuntimeError):
-    """Base error for the agent runtime."""
+    """Base error for the agent runtime.
+
+    ``model_turns`` records how many turns were spent before the failure, so a caller can report it
+    without reconstructing the run. It stays ``0`` for errors raised before the loop starts.
+    """
+
+    def __init__(self, message: str, *, model_turns: int = 0) -> None:
+        super().__init__(message)
+        self.model_turns = model_turns
 
 
 class StepLimitError(NetworkDoctorError):
@@ -381,7 +389,9 @@ class NetworkDoctor:
                         "the model request timed out; raise --timeout or reduce --max-tokens"
                     )
                     break
-                raise NetworkDoctorError(f"MiniCPM5 request failed: {exc}") from exc
+                raise NetworkDoctorError(
+                    f"MiniCPM5 request failed: {exc}", model_turns=turn
+                ) from exc
 
             message = _response_message(response)
             calls = getattr(message, "tool_calls", None) or []
@@ -390,7 +400,9 @@ class NetworkDoctor:
                 if not content:
                     reasoning = (getattr(message, "reasoning_content", None) or "").strip()
                     if not reasoning:
-                        raise NetworkDoctorError("MiniCPM5 returned neither text nor tool calls")
+                        raise NetworkDoctorError(
+                            "MiniCPM5 returned neither text nor tool calls", model_turns=turn
+                        )
                     # llama.cpp reports a cut-off chain of thought in reasoning_content,
                     # leaving both content and tool_calls empty. Keep the evidence gathered
                     # so far; the post-loop path picks a partial diagnosis or StepLimit.
@@ -537,7 +549,8 @@ class NetworkDoctor:
         if not _has_evidence(events):
             raise StepLimitError(
                 f"MiniCPM5 produced no usable tool evidence after {self.max_steps} model turns; "
-                "verify that the backend supports native tool calls"
+                "verify that the backend supports native tool calls",
+                model_turns=self.max_steps,
             )
 
         language = "zh" if re.search(r"[\u3400-\u9fff]", cleaned_query) else "en"

@@ -353,8 +353,9 @@ minicpm-network-doctor --progress "检查 https://example.com 的 TLS 错误"
 
 `--json` 稳定输出 `schema_version`、`status`（`complete`、`partial` 或 `error`）、`text`、
 `model_turns`、`targets`、`warnings` 和完整 `tool_events` —— **任何 status 的键都相同**：`status`
-为 `error` 时 `text` 为空、各集合为空，另有 `error` 字段带错误信息。因此读 `targets` 或
-`tool_events` 不必按 status 分支。进度只写入 stderr，可与 stdout 上的 JSON 安全组合。
+为 `error` 时 `text` 为空、各集合为空，另有 `error` 字段带错误信息。失败时 `model_turns` 报告此前
+已经花掉的轮次（从未进到模型则为 `0`），因此能区分「立刻失败」和「跑了三轮才失败」。读 `targets`
+或 `tool_events` 不必按 status 分支。进度只写入 stderr，可与 stdout 上的 JSON 安全组合。
 
 ## 配置
 

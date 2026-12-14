@@ -408,7 +408,9 @@ remote endpoint benefits from retries.
 `--json` includes `schema_version`, `status` (`complete`, `partial`, or `error`), `text`,
 `model_turns`, `targets`, `warnings`, and the complete `tool_events` trace — **the same keys for every
 status**, including `status: "error"`, where `text` is empty, the collections are empty, and an extra
-`error` field carries the message. Reading `targets` or `tool_events` therefore never needs a
+`error` field carries the message. On a failure, `model_turns` reports the turns already spent before it
+(and `0` when the run never reached the model), so a caller can tell "failed immediately" from "failed
+after three turns of work". Reading `targets` or `tool_events` therefore never needs a
 `status`-specific branch. Progress is written to stderr, so it is safe to combine with
 machine-readable JSON on stdout.
 

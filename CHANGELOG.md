@@ -2,6 +2,17 @@
 
 All notable changes are documented here. The project follows semantic versioning.
 
+## 0.6.6 — 2026-12-14
+
+### Fixed
+
+- **A failure reported `model_turns: 0` even after real work.** Since 0.6.2 every `--json` payload has
+  the same keys, but on `status: "error"` the turn count was hard-coded to zero, so a run that failed on
+  its third turn looked identical to one that never reached the model. `NetworkDoctorError` now carries
+  `model_turns`, set at each raise site inside the loop, and the CLI copies it into the payload. `0` now
+  means exactly what it says: the run failed before the first turn (bad prompt, unreachable server,
+  rejected flags).
+
 ## 0.6.5 — 2026-12-14
 
 ### Fixed
