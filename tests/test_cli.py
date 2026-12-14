@@ -447,8 +447,10 @@ def test_json_envelope_has_the_same_keys_for_success_and_failure(monkeypatch, ca
             pass
 
         def diagnose(self, prompt):
-            from minicpm_network_doctor.agent import DiagnosisResult
+            from minicpm_network_doctor.agent import DiagnosisResult, NetworkDoctorError
 
+            if prompt == "mid-run-failure":
+                raise NetworkDoctorError("model failed after some work", model_turns=3)
             if prompt != "example.com":
                 raise ValueError(
                     "query must include the affected hostname, IP address, or HTTP(S) URL"
@@ -481,9 +483,36 @@ def test_json_envelope_has_the_same_keys_for_success_and_failure(monkeypatch, ca
         "warnings",
         "tool_events",
     }
+    assert failure["model_turns"] == 0
+
     # The documented consumer pattern must not raise on either payload.
     for payload in (success, failure):
         assert isinstance(payload["targets"], list)
         assert isinstance(payload["warnings"], list)
         assert isinstance(payload["tool_events"], list)
         assert isinstance(payload["text"], str)
+
+
+def test_json_error_reports_the_turns_that_were_spent(monkeypatch, capsys) -> None:
+    class FakeOpenAI:
+        def __init__(self, **kwargs) -> None:  # noqa: ARG002
+            pass
+
+    class FakeDoctor:
+        def __init__(self, client, **kwargs) -> None:  # noqa: ARG002
+            pass
+
+        def diagnose(self, prompt):  # noqa: ARG002
+            from minicpm_network_doctor.agent import NetworkDoctorError
+
+            raise NetworkDoctorError("model failed after some work", model_turns=3)
+
+    monkeypatch.setattr("openai.OpenAI", FakeOpenAI)
+    monkeypatch.setattr("minicpm_network_doctor.cli.NetworkDoctor", FakeDoctor)
+
+    assert main(["--skip-server-check", "--json", "example.com"]) == 1
+    payload = json.loads(capsys.readouterr().out)
+
+    assert payload["status"] == "error"
+    assert payload["model_turns"] == 3
+    assert payload["error"] == "model failed after some work"

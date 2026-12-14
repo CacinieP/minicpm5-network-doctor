@@ -286,11 +286,14 @@ def _build_openai_client(
     )
 
 
-def _emit_error(message: str, *, as_json: bool) -> None:
+def _emit_error(message: str, *, as_json: bool, model_turns: int = 0) -> None:
     if as_json:
         # Build the failure payload from the same object as a diagnosis, so a consumer can read
         # `targets`/`warnings`/`tool_events` on every status without special-casing `error`.
-        payload = DiagnosisResult(text="", model_turns=0, tool_events=(), status="error").as_dict()
+        # `model_turns` is what the run actually spent before failing, when that is known.
+        payload = DiagnosisResult(
+            text="", model_turns=model_turns, tool_events=(), status="error"
+        ).as_dict()
         payload["error"] = message
         print(json.dumps(payload, ensure_ascii=False))
     else:
@@ -341,7 +344,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 use_environment_proxy=use_model_proxy,
             )
         except (NetworkDoctorError, ValueError) as exc:
-            _emit_error(str(exc), as_json=args.json)
+            _emit_error(
+                str(exc),
+                as_json=args.json,
+                model_turns=getattr(exc, "model_turns", 0),
+            )
             return 1
         if args.json:
             print(json.dumps(server, ensure_ascii=False, indent=2))
@@ -379,7 +386,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         result = doctor.diagnose(prompt)
     except (NetworkDoctorError, ValueError) as exc:
-        _emit_error(str(exc), as_json=args.json)
+        _emit_error(
+            str(exc),
+            as_json=args.json,
+            model_turns=getattr(exc, "model_turns", 0),
+        )
         return 1
 
     if args.json:
