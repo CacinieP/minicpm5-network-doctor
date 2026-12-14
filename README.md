@@ -189,12 +189,13 @@ Runtime controls keep the small model honest and resilient:
   a public resolver answers next to your local answer, and `test_tcp` / `inspect_tls` accept an
   explicit IP for the reported host. The scope check still requires that host and refuses a hostname
   in `address`, so a comparison cannot drift into scanning a host you never reported.
-- **A verification step you can actually run.** The system prompt asks for one shell command in
-  `Verification:`, but small models drift and name the runtime's own tools (`test_http`,
-  `inspect_proxy_environment`) instead — which the user cannot run. The runtime detects that in the
-  `Verification` section only, asks for one rewrite with the evidence kept, and if the model still
-  does it, returns the answer with a `verification_names_internal_tool` warning rather than silently
-  passing off a tool name as an instruction.
+- **Instructions you can actually carry out.** The system prompt asks for one shell command in
+  `Verification:` and one reversible change in `Recommended action:`, but small models drift and name
+  the runtime's own tools (`test_http`, `inspect_proxy_environment`) instead — which the user cannot
+  run. The runtime checks those two sections (never `Evidence`, where naming tools is correct), asks
+  for **one** rewrite with the evidence kept, and if the model still does it, returns the answer with
+  `verification_names_internal_tool` and/or `recommended_action_names_internal_tool`. One repair is
+  shared between the two sections, so the extra turn cannot be paid twice.
 - **Graceful non-convergence.** If the model calls the same tool three turns in a
   row without finishing, or exhausts the turn budget, the runtime stops and
   returns a structured **partial diagnosis** — the four sections are still

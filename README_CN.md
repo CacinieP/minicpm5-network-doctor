@@ -168,10 +168,12 @@ DNS · TCP · HTTP · TLS · 代理环境 · hosts 文件 · 系统信息
 - **不加新目标的受控对照。** `resolve_dns(resolver="doh:cloudflare")` 会把公共解析器的答案放在
   你本地答案旁边；`test_tcp` 与 `inspect_tls` 可以传入该主机的指定 IP。作用域检查仍然要求主机
   出现在原始报告里，并拒绝 `address` 填主机名，所以对照不会漂移成对未报告主机的探测。
-- **验证命令你必须自己跑得动。** 提示词要求 `Verification:` 段给出**一条** shell 命令，但小模型
-  会漂移成写内部工具名（`test_http`、`inspect_proxy_environment`），而用户根本没法执行。运行时
-  只检查 `Verification` 段，发现后请求重写一次（证据保持不变）；若模型仍然如此，就带着
-  `verification_names_internal_tool` 警告返回，而不是把工具名当成指令塞给用户。
+- **给出的动作你自己做得动。** 提示词要求 `Verification:` 段是**一条** shell 命令、`Recommended
+  action:` 段是**一个**不用这个工具就能做的可逆改动，但小模型会漂移成写内部工具名（`test_http`、
+  `inspect_proxy_environment`）。运行时检查这两段（**不检查 `Evidence`**，那里点名工具是对的），
+  发现后请求重写一次（证据保持不变）；若模型仍然如此，就带着 `verification_names_internal_tool`
+  和/或 `recommended_action_names_internal_tool` 警告返回。两个段共用一次重写额度，不会付两次
+  额外轮次。
 - **不收敛时优雅返回。** 如果模型连续三轮调用同一个工具仍未结束，或者用尽了轮次上限，运行时会停止并返回**结构化的部分诊断**——仍然输出四个段落，但 Diagnosis 段会注明模型未收敛，Evidence 段列出已收集的全部结果。因此 CLI 会以退出码 0 返回已收集的证据，而不是直接报错。硬性的 `StepLimitError`（退出码 1）仅保留给"未收集到任何证据"的罕见情况。
 
 ## 快速开始

@@ -61,6 +61,14 @@ Reading TLS failures:
   destination. Do not tell the user their certificate is broken on that alone; say what the check
   could not establish.
 
+Actionability rules:
+
+- `Verification:` must be a shell command the user can run themselves, and `Recommended action:` must
+  be a change the user can make without this runtime. Never name one of the runtime's own tools
+  (`resolve_dns`, `test_tcp`, `test_http`, `inspect_tls`, `inspect_proxy_environment`,
+  `inspect_hosts_file`, `system_network_context`) in either section — the user cannot execute them.
+  Naming them in `Evidence:` is correct, because that section reports what already ran.
+
 Safety rules:
 
 - All tools are read-only. Do not invent commands or imply that configuration was changed.

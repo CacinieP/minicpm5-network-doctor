@@ -728,3 +728,88 @@ def test_tool_names_in_the_evidence_section_do_not_trigger_a_repair(monkeypatch)
     assert len(fake.fake_completions.requests) == 2
     assert result.warnings == ()
     assert "resolve_dns" in result.text
+
+
+def test_recommended_action_naming_an_internal_tool_is_repaired(monkeypatch) -> None:
+    bad = (
+        "Diagnosis: DNS works.\n\n"
+        "Evidence: resolve_dns returned 104.16.1.1.\n\n"
+        "Recommended action: run inspect_proxy_environment to look for a proxy.\n\n"
+        "Verification: curl -I https://example.com"
+    )
+    good = (
+        "Diagnosis: DNS works.\n\n"
+        "Evidence: resolve_dns returned 104.16.1.1.\n\n"
+        "Recommended action: unset HTTPS_PROXY in this shell, then re-run npm.\n\n"
+        "Verification: curl -I https://example.com"
+    )
+    fake = _client(_tool_then(bad, good))
+    monkeypatch.setattr(
+        "minicpm_network_doctor.agent.execute_tool",
+        lambda name, arguments, **kwargs: {"ok": True, "host": arguments["host"]},
+    )
+
+    result = NetworkDoctor(fake, max_steps=6, system_prompt="test prompt").diagnose(
+        "Check example.com"
+    )
+
+    assert result.warnings == ()
+    assert "HTTPS_PROXY" in result.text
+    repair_prompt = fake.fake_completions.requests[2]["messages"][-1]["content"]
+    assert "Recommended action" in repair_prompt
+    assert "inspect_proxy_environment" in repair_prompt
+
+
+def test_both_actionable_sections_are_reported_when_the_repair_fails(monkeypatch) -> None:
+    stubborn = (
+        "Diagnosis: DNS works.\n\n"
+        "Evidence: test_http returned 200.\n\n"
+        "Recommended action: run inspect_proxy_environment.\n\n"
+        "Verification: run test_tcp example.com 443"
+    )
+    fake = _client(_tool_then(stubborn, stubborn))
+    monkeypatch.setattr(
+        "minicpm_network_doctor.agent.execute_tool",
+        lambda name, arguments, **kwargs: {"ok": True, "host": arguments["host"]},
+    )
+
+    result = NetworkDoctor(fake, max_steps=6, system_prompt="test prompt").diagnose(
+        "Check example.com"
+    )
+
+    assert set(result.warnings) == {
+        "verification_names_internal_tool",
+        "recommended_action_names_internal_tool",
+    }
+    assert result.status == "complete"
+    # One repair only, so the third scripted answer is never requested.
+    assert len(fake.fake_completions.requests) == 3
+
+
+def test_the_same_offence_is_repaired_only_once_across_sections(monkeypatch) -> None:
+    """Verification and Recommended action share one repair budget."""
+
+    verification_only = (
+        "Diagnosis: DNS works.\n\n"
+        "Evidence: resolve_dns returned 104.16.1.1.\n\n"
+        "Recommended action: none.\n\n"
+        "Verification: run test_http https://example.com"
+    )
+    action_only = (
+        "Diagnosis: DNS works.\n\n"
+        "Evidence: resolve_dns returned 104.16.1.1.\n\n"
+        "Recommended action: run inspect_tls example.com.\n\n"
+        "Verification: curl -I https://example.com"
+    )
+    fake = _client(_tool_then(verification_only, action_only, GOOD_ANSWER))
+    monkeypatch.setattr(
+        "minicpm_network_doctor.agent.execute_tool",
+        lambda name, arguments, **kwargs: {"ok": True, "host": arguments["host"]},
+    )
+
+    result = NetworkDoctor(fake, max_steps=6, system_prompt="test prompt").diagnose(
+        "Check example.com"
+    )
+
+    assert len(fake.fake_completions.requests) == 3
+    assert result.warnings == ("recommended_action_names_internal_tool",)
