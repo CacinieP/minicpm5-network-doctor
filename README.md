@@ -395,9 +395,12 @@ settings. Override either decision with `--use-model-proxy` or `--no-model-proxy
 retries default to zero to keep a slow local failure bounded; use `--max-retries` only when a
 remote endpoint benefits from retries.
 
-`--json` includes `schema_version`, `status` (`complete`, `partial`, or `error`), `targets`,
-`warnings`, and the complete `tool_events` trace. Progress is written to stderr, so it is safe to
-combine with machine-readable JSON on stdout.
+`--json` includes `schema_version`, `status` (`complete`, `partial`, or `error`), `text`,
+`model_turns`, `targets`, `warnings`, and the complete `tool_events` trace — **the same keys for every
+status**, including `status: "error"`, where `text` is empty, the collections are empty, and an extra
+`error` field carries the message. Reading `targets` or `tool_events` therefore never needs a
+`status`-specific branch. Progress is written to stderr, so it is safe to combine with
+machine-readable JSON on stdout.
 
 ## Configuration
 

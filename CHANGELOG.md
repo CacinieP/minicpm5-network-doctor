@@ -2,6 +2,20 @@
 
 All notable changes are documented here. The project follows semantic versioning.
 
+## 0.6.2 — 2026-12-14
+
+### Fixed
+
+- **`--json` had two different shapes.** A successful diagnosis emitted `schema_version`, `status`,
+  `text`, `model_turns`, `targets`, `warnings` and `tool_events`; every failure emitted only
+  `schema_version`, `status` and `error` (`cli.py:_emit_error`). A consumer following the documented
+  pattern — read `status`, then `targets` and `tool_events` — raised `KeyError: 'targets'` on any
+  error, which is exactly when it should be handling a result cleanly (issue #13). The failure payload
+  is now built from the same `DiagnosisResult.as_dict()` as a diagnosis, so the key set cannot drift
+  again: `text` is empty, `model_turns` is `0`, the collections are empty, and `error` is added.
+- A test now asserts the two payloads differ by exactly one key (`error`) and that the documented reads
+  work on both, so the shapes cannot diverge silently.
+
 ## 0.6.1 — 2026-12-14
 
 ### Fixed

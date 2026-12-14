@@ -342,8 +342,10 @@ minicpm-network-doctor --progress "检查 https://example.com 的 TLS 错误"
 沿用代理设置。可用 `--use-model-proxy` 或 `--no-model-proxy` 覆盖自动判断。模型 API 默认不
 重试，以免本地慢请求成倍等待；远程端点确有需要时再设置 `--max-retries`。
 
-`--json` 稳定输出 `schema_version`、`status`（`complete`、`partial` 或 `error`）、`targets`、
-`warnings` 和完整 `tool_events`。进度只写入 stderr，因此可与 stdout 上的 JSON 安全组合。
+`--json` 稳定输出 `schema_version`、`status`（`complete`、`partial` 或 `error`）、`text`、
+`model_turns`、`targets`、`warnings` 和完整 `tool_events` —— **任何 status 的键都相同**：`status`
+为 `error` 时 `text` 为空、各集合为空，另有 `error` 字段带错误信息。因此读 `targets` 或
+`tool_events` 不必按 status 分支。进度只写入 stderr，可与 stdout 上的 JSON 安全组合。
 
 ## 配置
 

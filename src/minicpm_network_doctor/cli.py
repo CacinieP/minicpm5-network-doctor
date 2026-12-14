@@ -12,7 +12,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from . import __version__
-from .agent import NetworkDoctor, NetworkDoctorError, ToolEvent
+from .agent import DiagnosisResult, NetworkDoctor, NetworkDoctorError, ToolEvent
 from .tools import TOOLS, USER_AGENT
 
 
@@ -288,12 +288,11 @@ def _build_openai_client(
 
 def _emit_error(message: str, *, as_json: bool) -> None:
     if as_json:
-        print(
-            json.dumps(
-                {"schema_version": 1, "status": "error", "error": message},
-                ensure_ascii=False,
-            )
-        )
+        # Build the failure payload from the same object as a diagnosis, so a consumer can read
+        # `targets`/`warnings`/`tool_events` on every status without special-casing `error`.
+        payload = DiagnosisResult(text="", model_turns=0, tool_events=(), status="error").as_dict()
+        payload["error"] = message
+        print(json.dumps(payload, ensure_ascii=False))
     else:
         print(f"error: {message}", file=sys.stderr)
 
