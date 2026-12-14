@@ -35,6 +35,46 @@ Because `urllib.urlopen(timeout=...)` does not bound name resolution, a slow res
 exceed the documented 8 s budget. That was observed here, is independent of the Quad9 defect, and is
 **not** addressed by this change.
 
+## Follow-up probes (same day, 03:2x UTC, package 0.6.4)
+
+The removal left one open question: could Quad9 come back, either through its JSON API on port 5053 or
+through an HTTP/2 client that speaks RFC 8484 wire format on 443? Both were measured rather than assumed.
+
+| Check | Outcome | What it proves |
+|---|---|---|
+| `curl` JSON GET to `https://dns.quad9.net:5053/dns-query?name=example.com&type=A`, bypassing the proxy | `000` (connection failed) in 8.5 s and 7.9 s | Port 5053 is not usable from this network at all, so it cannot be the default path. |
+| Same URL through the local proxy (`--proxy http://127.0.0.1:7890`) | `000` in 13.4 s and 12.0 s | The proxy refuses/does not complete it either; two independent paths, four attempts, no success. |
+| RFC 8484 wire format over **HTTP/2**: `curl --http2 -H 'content-type: application/dns-message' --data-binary @query.bin https://dns.quad9.net/dns-query` | `200`, 61 bytes, 3.96 s, body is a valid DNS response (`1234 8180 …` answer `172.66.147.243`) | Quad9 on 443 *can* work — but only with an HTTP/2 client sending wire format. |
+
+**Decision:** Quad9 is not re-added. Option "5053" is dead on this network and is not on 443, which
+restrictive networks allow; option "HTTP/2 + wire format" is verified to work but costs a new dependency
+(the client is `urllib`, HTTP/1.1 only) plus a hand-written DNS message parser, to gain a third public
+resolver where `doh:cloudflare` and `doh:google` already cover the comparison. If someone does want it,
+the recipe above is the verification to reproduce first — a JSON endpoint on 443 will not do.
+
+## The DoH budget on a link where DoH is unreliable (same day, 213 / 0.6.4)
+
+`_DOH_BUDGET_SECONDS` was set to 8 s when the phase was bounded (0.6.3), with the trade-off noted: on a
+slow link the comparison fails at 8 s instead of eventually succeeding at 16-35 s. To check whether
+raising the budget would recover those lookups, the constant was varied and `resolve_dns` re-run three
+times per setting against `registry.npmjs.org`:
+
+| Budget | `doh:google` (3 runs) | `doh:cloudflare` (3 runs) |
+|---|---|---|
+| 8 s | budget, budget, budget | budget, budget, **ok 0.5 s / 8 addrs** |
+| 12 s | budget, budget, budget | budget, budget, **ok 3.9 s / 8 addrs** |
+| 16 s | budget ×3 | budget ×3 |
+| 25 s | budget ×3 | budget ×3 |
+
+**What this shows:** on this link DoH either answers within ~4 s or never answers — raising the budget
+from 8 s to 25 s converted **zero** failures into successes while multiplying the worst-case wait by
+three. The 8 s default therefore stays, and the honest framing in the README ("a longer cap would only
+cost time") is the measured one, not a guess.
+
+**What it does not show:** anything about a link where DoH is merely slow (e.g. 10 s consistently). There
+the conclusion could differ, and `_DOH_BUDGET_SECONDS` is still a single constant to change. Two of the
+26 attempts succeeded, so this is a small sample from a bad network, not a distribution.
+
 ## What this record does not establish
 
 - Nothing about model behaviour, tool selection, or whether the model would have picked `doh:quad9`.
