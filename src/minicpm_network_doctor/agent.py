@@ -23,11 +23,17 @@ _NON_EVIDENCE_ERRORS = {
 # and produce the final diagnosis. Small models tend to keep calling tools
 # indefinitely when left on tool_choice="auto".
 _SYNTHESIS_NUDGE_AFTER = 3
-# A Verification line that names one of this runtime's own tools is not something the user can run.
+# Sections whose content is an instruction to the *reader*: a shell command, and one reversible
+# action. Naming one of this runtime's own tools there hands the user something they cannot perform
+# ("run test_http"), which is the same failure as an ungrounded diagnosis, one section later.
+# `Evidence` is excluded on purpose: it says what already ran, and naming tools there is right.
+_ACTION_SECTIONS: tuple[tuple[str, str], ...] = (
+    ("Verification:", "verification_names_internal_tool"),
+    ("Recommended action:", "recommended_action_names_internal_tool"),
+)
 # One rewrite is worth the extra turn; beyond that the answer is returned with a warning instead of
 # burning the budget on a 2B model that will not change its mind.
-_VERIFICATION_REPAIR_LIMIT = 1
-_VERIFICATION_MARKER = "Verification:"
+_SECTION_REPAIR_LIMIT = 1
 
 
 class NetworkDoctorError(RuntimeError):
@@ -338,7 +344,7 @@ class NetworkDoctor:
         tool_name_streak = 0
         non_convergence_reason: str | None = None
         synthesis_nudge_sent = False
-        verification_repairs = 0
+        section_repairs = 0
 
         for turn in range(1, self.max_steps + 1):
             # Force a tool call on the first turn so the model must gather evidence
@@ -416,36 +422,45 @@ class NetworkDoctor:
                 # The user cannot run resolve_dns/test_http/... from a shell, so a Verification
                 # line naming one of them is not a verification step. Ask for one rewrite while
                 # turns remain; past that, return the answer and say what is wrong with it.
-                named = (
-                    []
+                named_by_section = (
+                    {}
                     if missing_sections
-                    else _internal_tools_named(_section_body(content, _VERIFICATION_MARKER))
+                    else {
+                        section: tools
+                        for section in (marker for marker, _ in _ACTION_SECTIONS)
+                        if (tools := _internal_tools_named(_section_body(content, section)))
+                    }
                 )
                 if missing_sections:
                     warnings.append("model_answer_missing_required_sections")
                 elif (
-                    named
-                    and verification_repairs < _VERIFICATION_REPAIR_LIMIT
+                    named_by_section
+                    and section_repairs < _SECTION_REPAIR_LIMIT
                     and turn < self.max_steps
                 ):
-                    verification_repairs += 1
+                    section_repairs += 1
+                    offending = "; ".join(
+                        f"{section} names {', '.join(tools)}"
+                        for section, tools in named_by_section.items()
+                    )
                     messages.append(_assistant_message(message))
                     messages.append(
                         {
                             "role": "user",
                             "content": (
-                                "Your Verification section names this runtime's own tool(s): "
-                                f"{', '.join(named)}. The user cannot run those. Rewrite the four "
-                                "sections with the same evidence, but make Verification exactly "
-                                "one shell command the user can run themselves."
+                                f"Your answer is not actionable as written: {offending}. The user "
+                                "cannot run this runtime's own tools. Rewrite the four sections "
+                                "with the same evidence, but make Verification exactly one shell "
+                                "command the user can run, and Recommended action exactly one "
+                                "change they can make without this tool."
                             ),
                         }
                     )
                     continue
-                elif named:
-                    warning = "verification_names_internal_tool"
-                    if warning not in warnings:
-                        warnings.append(warning)
+                else:
+                    for section, warning in _ACTION_SECTIONS:
+                        if named_by_section.get(section) and warning not in warnings:
+                            warnings.append(warning)
                 return DiagnosisResult(
                     text=content,
                     model_turns=turn,

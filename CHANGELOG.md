@@ -2,6 +2,23 @@
 
 All notable changes are documented here. The project follows semantic versioning.
 
+## 0.6.5 — 2026-12-14
+
+### Fixed
+
+- **`Recommended action:` could name an internal tool too.** 0.6.1 taught the runtime to repair a
+  `Verification:` section that named `test_http`/`inspect_proxy_environment`, but left the other
+  actionable section alone. Observed in the wild: `Recommended action: ... check whether they are using
+  a proxy (inspect_proxy_environment)` — advice the user cannot carry out, and the kind of instruction
+  that ends in "command not found". Both sections are now checked against the same tool list, with one
+  shared repair budget and one warning per offending section
+  (`verification_names_internal_tool`, `recommended_action_names_internal_tool`). `Evidence:` stays
+  exempt: it reports what already ran.
+- The repair message now names every offending section and states what each must become, instead of
+  assuming only `Verification:` was wrong.
+- `system_prompt.md` gains an explicit "actionability" rule listing the seven tool names and saying why
+  `Evidence` is the only section allowed to mention them.
+
 ## 0.6.4 — 2026-12-14
 
 ### Added
