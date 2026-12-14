@@ -27,6 +27,7 @@
 #                         $XDG_STATE_HOME/minicpm-server/server.log elsewhere)
 #   MINICPM_PID_FILE      Default: alongside the log
 #   MINICPM_START_TIMEOUT Seconds to wait for /health after start. Default 180
+#   MINICPM_STOP_TIMEOUT  Seconds to wait after SIGTERM before SIGKILL. Default 30
 #
 # Exit codes: 0 ok, 1 not running / failed, 2 usage error.
 
@@ -39,20 +40,19 @@ ALIAS="${MINICPM_ALIAS:-minicpm5-2b}"
 CTX="${MINICPM_CTX:-65536}"
 GPU_LAYERS="${MINICPM_GPU_LAYERS:-99}"
 START_TIMEOUT="${MINICPM_START_TIMEOUT:-180}"
+STOP_TIMEOUT="${MINICPM_STOP_TIMEOUT:-30}"
 LLAMA_BIN="${MINICPM_LLAMA_SERVER:-llama-server}"
 BASE_URL="http://${HOST}:${PORT}"
 
-state_dir() {
-  if [ -n "${MINICPM_LOG:-}" ]; then
-    printf '%s\n' "$(dirname "$MINICPM_LOG")"
-  elif [ "$(uname -s)" = "Darwin" ]; then
-    printf '%s\n' "$HOME/Library/Logs"
+default_log_file() {
+  if [ "$(uname -s)" = "Darwin" ]; then
+    printf '%s\n' "$HOME/Library/Logs/minicpm-server.log"
   else
-    printf '%s\n' "${XDG_STATE_HOME:-$HOME/.local/state}/minicpm-server"
+    printf '%s\n' "${XDG_STATE_HOME:-$HOME/.local/state}/minicpm-server/server.log"
   fi
 }
 
-LOG_FILE="${MINICPM_LOG:-$(state_dir)/$( [ "$(uname -s)" = "Darwin" ] && printf 'minicpm-server.log' || printf 'server.log' )}"
+LOG_FILE="${MINICPM_LOG:-$(default_log_file)}"
 PID_FILE="${MINICPM_PID_FILE:-$(dirname "$LOG_FILE")/minicpm-server.pid}"
 
 say() { printf '%s\n' "$*"; }
@@ -245,7 +245,7 @@ cmd_stop() {
 
   kill -TERM "$pid" 2>/dev/null || true
   local waited=0
-  while [ "$waited" -lt 30 ]; do
+  while [ "$waited" -lt "$STOP_TIMEOUT" ]; do
     kill -0 "$pid" 2>/dev/null || break
     sleep 1
     waited=$((waited + 1))

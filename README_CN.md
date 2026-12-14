@@ -244,7 +244,7 @@ scripts/minicpm-server.command stop      # 先 SIGTERM，超过 30 秒才 SIGKIL
 `MiniCPM5-2B-*.gguf`）、`MINICPM_LLAMA_SERVER`（默认走 `PATH` 里的 `llama-server`）、
 `MINICPM_PORT`（8080）、`MINICPM_HOST`（127.0.0.1）、`MINICPM_ALIAS`（minicpm5-2b）、
 `MINICPM_CTX`（65536）、`MINICPM_GPU_LAYERS`（99）、`MINICPM_SERVER_ARGS`（追加参数）、
-`MINICPM_LOG`、`MINICPM_START_TIMEOUT`（180 秒）。
+`MINICPM_LOG`、`MINICPM_START_TIMEOUT`（180 秒）、`MINICPM_STOP_TIMEOUT`（30 秒）。
 
 它**不会**装开机自启、不会重启后自动拉起——那是上面 `launchd`/`systemd` 那一节的取舍，让 2B
 模型常驻是内存上的决定，不该是默认值。它也不会在端口已有人应答时重复加载第二个模型，更不会对

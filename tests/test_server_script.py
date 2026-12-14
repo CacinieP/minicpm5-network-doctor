@@ -196,3 +196,71 @@ def test_unmanaged_listener_is_reported_and_never_killed(tmp_path: Path) -> None
     finally:
         listener.kill()
         listener.wait()
+
+
+STUB_SERVER = """#!/usr/bin/env bash
+# A stand-in that never answers /health, and optionally ignores SIGTERM.
+[ -n "${STUB_IGNORE_TERM:-}" ] && trap 'true' TERM
+while true; do sleep 1; done
+"""
+
+
+def write_stub(tmp_path: Path) -> Path:
+    stub = tmp_path / "llama-server-stub"
+    stub.write_text(STUB_SERVER, encoding="utf-8")
+    stub.chmod(0o755)
+    return stub
+
+
+def test_stop_escalates_to_sigkill_when_sigterm_is_ignored(tmp_path: Path) -> None:
+    stub = write_stub(tmp_path)
+    process = subprocess.Popen(
+        ["bash", str(stub)],
+        env={**os.environ, "STUB_IGNORE_TERM": "1"},
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    pid_file = tmp_path / "server.pid"
+    pid_file.write_text(f"{process.pid}\n", encoding="utf-8")
+    try:
+        result = run(
+            "stop",
+            env={
+                "MINICPM_PID_FILE": str(pid_file),
+                "MINICPM_LLAMA_SERVER": str(stub),
+                "MINICPM_STOP_TIMEOUT": "2",
+            },
+        )
+        process.wait(timeout=10)
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+    assert result.returncode == 0
+    assert "SIGKILL" in result.stdout
+    assert "stopped" in result.stdout
+    assert not pid_file.exists()
+
+
+def test_start_reports_a_timeout_with_the_log_instead_of_hanging(tmp_path: Path) -> None:
+    stub = write_stub(tmp_path)
+    result = run(
+        "start",
+        env={
+            "MINICPM_LLAMA_SERVER": str(stub),
+            "MINICPM_MODEL_FILE": __file__,
+            "MINICPM_PID_FILE": str(tmp_path / "server.pid"),
+            "MINICPM_LOG": str(tmp_path / "server.log"),
+            "MINICPM_START_TIMEOUT": "2",
+        },
+    )
+    pid_file = tmp_path / "server.pid"
+    try:
+        assert result.returncode == 1
+        assert "still down after 2s" in result.stderr
+        assert "last 20 lines" in result.stderr
+        assert pid_file.exists(), "the pid of the still-loading server must be recorded"
+    finally:
+        if pid_file.exists():
+            leftover = int(pid_file.read_text().strip())
+            subprocess.run(["kill", "-9", str(leftover)], check=False)

@@ -288,7 +288,7 @@ match the reference configuration above; override them with environment variable
 | `MINICPM_CTX` / `MINICPM_GPU_LAYERS` | `65536` / `99` |
 | `MINICPM_SERVER_ARGS` | empty; appended to the launch line |
 | `MINICPM_LOG` | `~/Library/Logs/minicpm-server.log` (`.local/state/minicpm-server/server.log` on Linux) |
-| `MINICPM_START_TIMEOUT` | `180` seconds |
+| `MINICPM_START_TIMEOUT` / `MINICPM_STOP_TIMEOUT` | `180` / `30` seconds |
 
 It deliberately does **not** install a login item or restart the server after a reboot — that is the
 `launchd`/`systemd` decision described above, and keeping a 2B model resident by default is a memory
